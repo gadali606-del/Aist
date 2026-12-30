@@ -1,12 +1,18 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const maxBodyBytes = 64 * 1024;
+const dailyVideoLimit = 20;
+const sessionLifetimeMs = 8 * 60 * 60 * 1000;
 const providers = new Set(["runway", "pika", "luma"]);
 const videoTaskIds = new Map();
+const sessions = new Map();
+const oauthStates = new Map();
+const videoUsage = new Map();
 
 export class IntegrationError extends Error {
   constructor(message, status = 502) {
@@ -15,8 +21,64 @@ export class IntegrationError extends Error {
   }
 }
 
-function configuredStatus() {
+function authConfigured() {
+  return Boolean(
+    process.env.GITHUB_OAUTH_CLIENT_ID
+    || process.env.GITHUB_OAUTH_CLIENT_SECRET
+    || process.env.ALLOWED_GITHUB_USERS
+    || process.env.PUBLIC_BASE_URL,
+  );
+}
+
+function deploymentConfiguration() {
+  const keys = [
+    "GITHUB_OAUTH_CLIENT_ID",
+    "GITHUB_OAUTH_CLIENT_SECRET",
+    "ALLOWED_GITHUB_USERS",
+    "PUBLIC_BASE_URL",
+  ];
+  const present = keys.filter((key) => process.env[key]?.trim());
+  if (present.length > 0 && present.length !== keys.length) {
+    throw new Error(`OAuth deployment requires all of: ${keys.join(", ")}.`);
+  }
+  if (process.env.NODE_ENV === "production" && present.length !== keys.length) {
+    throw new Error("Production deployment requires GitHub OAuth and an account allowlist.");
+  }
+  if (present.length === 0) return null;
+
+  const baseUrl = new URL(process.env.PUBLIC_BASE_URL);
+  if (baseUrl.pathname !== "/" || baseUrl.search || baseUrl.hash
+    || (baseUrl.protocol !== "https:" && baseUrl.hostname !== "127.0.0.1" && baseUrl.hostname !== "localhost")) {
+    throw new Error("PUBLIC_BASE_URL must be an HTTPS origin (HTTP is allowed only on localhost).");
+  }
+  const allowedUsers = process.env.ALLOWED_GITHUB_USERS
+    .split(",")
+    .map((login) => login.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowedUsers.length === 0) throw new Error("ALLOWED_GITHUB_USERS must contain at least one GitHub login.");
+  return { baseUrl, allowedUsers };
+}
+
+function dailyUsage(login) {
+  const today = new Date().toISOString().slice(0, 10);
+  for (const key of videoUsage.keys()) {
+    if (!key.startsWith(`${today}:`)) videoUsage.delete(key);
+  }
+  return videoUsage.get(`${today}:${login.toLowerCase()}`) ?? 0;
+}
+
+function recordVideoUsage(login) {
+  const key = `${new Date().toISOString().slice(0, 10)}:${login.toLowerCase()}`;
+  videoUsage.set(key, (videoUsage.get(key) ?? 0) + 1);
+}
+
+function configuredStatus(user) {
+  const usage = dailyUsage(user.login);
   return {
+    authEnabled: authConfigured(),
+    user: { login: user.login },
+    dailyVideoLimit,
+    dailyVideoRemaining: Math.max(0, dailyVideoLimit - usage),
     providers: {
       runway: Boolean(process.env.RUNWAY_API_KEY),
       pika: Boolean(process.env.PIKA_API_KEY),
@@ -24,7 +86,7 @@ function configuredStatus() {
     },
     agents: {
       openai: Boolean(process.env.OPENAI_API_KEY),
-      copilot: Boolean(process.env.GITHUB_USER_TOKEN && process.env.COPILOT_REPOSITORY),
+      copilot: Boolean(process.env.COPILOT_REPOSITORY && (user.login !== "local" || process.env.GITHUB_USER_TOKEN)),
     },
   };
 }
@@ -68,7 +130,7 @@ const qualityOptions = {
   luma: ["540p", "720p", "1080p", "4k"],
 };
 
-export async function createVideoGeneration(provider, prompt, videoType, duration = "5", quality, fetchImpl = fetch) {
+function validateVideoRequest(provider, prompt, duration, quality) {
   if (!providers.has(provider)) throw new IntegrationError("مزود الفيديو غير معروف.", 400);
   if (typeof prompt !== "string" || prompt.trim().length < 3 || prompt.length > 8000) {
     throw new IntegrationError("اكتب وصفًا من 3 إلى 8000 حرف.", 400);
@@ -80,6 +142,12 @@ export async function createVideoGeneration(provider, prompt, videoType, duratio
   if (!qualityOptions[provider].includes(selectedQuality)) {
     throw new IntegrationError("درجة الجودة غير مدعومة لدى هذا المزوّد.", 400);
   }
+  requireSetting({ runway: "RUNWAY_API_KEY", pika: "PIKA_API_KEY", luma: "LUMA_API_KEY" }[provider], provider);
+  return selectedQuality;
+}
+
+export async function createVideoGeneration(provider, prompt, videoType, duration = "5", quality, fetchImpl = fetch) {
+  const selectedQuality = validateVideoRequest(provider, prompt, duration, quality);
 
   const ratio = aspectRatio(videoType);
   let url;
@@ -184,8 +252,10 @@ export async function improvePrompt(prompt, videoType, fetchImpl = fetch) {
   return { prompt: text.trim() };
 }
 
-export async function startCopilotTask(prompt, fetchImpl = fetch) {
-  const token = requireSetting("GITHUB_USER_TOKEN", "وكيل GitHub Copilot");
+export async function startCopilotTask(prompt, token, fetchImpl = fetch) {
+  if (typeof token !== "string" || !token) {
+    throw new IntegrationError("سجّل الدخول إلى GitHub قبل استخدام وكيل Copilot.", 401);
+  }
   const repository = requireSetting("COPILOT_REPOSITORY", "وكيل GitHub Copilot");
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
     throw new IntegrationError("يجب أن يكون COPILOT_REPOSITORY بصيغة owner/repository.", 500);
@@ -231,9 +301,76 @@ async function readJson(request) {
   }
 }
 
-function originIsLocal(request) {
+function originIsAllowed(request, oauthConfig) {
   const origin = request.headers.origin;
+  if (oauthConfig) return origin === oauthConfig.baseUrl.origin;
   return !origin || origin === `http://${request.headers.host}`;
+}
+
+function cookies(request) {
+  const result = new Map();
+  for (const part of (request.headers.cookie ?? "").split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    result.set(part.slice(0, separator).trim(), part.slice(separator + 1).trim());
+  }
+  return result;
+}
+
+function sessionCookie(value, maxAge, secure) {
+  return `studio_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+}
+
+function stateCookie(value, maxAge, secure) {
+  return `oauth_state=${value}; HttpOnly; SameSite=Lax; Path=/auth/github/callback; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
+}
+
+function getSession(request, oauthConfig) {
+  if (!oauthConfig) return { user: { id: "local", login: "local" }, accessToken: null };
+  const id = cookies(request).get("studio_session");
+  const session = id ? sessions.get(id) : null;
+  if (!session) return null;
+  if (session.expiresAt <= Date.now()) {
+    sessions.delete(id);
+    return null;
+  }
+  return session;
+}
+
+function redirect(response, location, headers = {}) {
+  response.writeHead(302, { Location: location, "Cache-Control": "no-store", ...headers });
+  response.end();
+}
+
+function sendPage(response, content) {
+  response.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end(content);
+}
+
+async function exchangeGitHubCode(fetchImpl, code, clientId, clientSecret, redirectUri) {
+  const tokenResponse = await requestJson(fetchImpl, "GitHub OAuth", "https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri }),
+  });
+  if (typeof tokenResponse.access_token !== "string" || !tokenResponse.access_token) {
+    throw new IntegrationError("لم يكتمل تسجيل الدخول إلى GitHub.", 502);
+  }
+  const user = await requestJson(fetchImpl, "GitHub OAuth", "https://api.github.com/user", {
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${tokenResponse.access_token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+  if (typeof user.login !== "string" || !user.login || user.id == null) {
+    throw new IntegrationError("تعذر التحقق من حساب GitHub.", 502);
+  }
+  return { accessToken: tokenResponse.access_token, user: { id: user.id, login: user.login } };
 }
 
 const staticFiles = new Map([
@@ -243,15 +380,104 @@ const staticFiles = new Map([
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
 ]);
 
-export function createAppServer() {
+export function createAppServer({ fetchImpl = fetch } = {}) {
+  const oauthConfig = deploymentConfiguration();
+  const secureCookies = oauthConfig?.baseUrl.protocol === "https:";
+  const loginPage = readFile(join(root, "login.html"), "utf8");
+
   return createServer(async (request, response) => {
     response.setHeader("Content-Security-Policy", "default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
     response.setHeader("Referrer-Policy", "no-referrer");
+    response.setHeader("X-Frame-Options", "DENY");
+    response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    if (secureCookies) response.setHeader("Strict-Transport-Security", "max-age=31536000");
     const url = new URL(request.url, "http://127.0.0.1");
 
     try {
+      if (request.method === "GET" && (url.pathname === "/login" || url.pathname === "/login.html")) {
+        if (!oauthConfig) return redirect(response, "/");
+        const session = getSession(request, oauthConfig);
+        if (session) return redirect(response, "/");
+        return sendPage(response, await loginPage);
+      }
+
+      if (request.method === "GET" && url.pathname === "/auth/github") {
+        if (!oauthConfig) throw new IntegrationError("سجّل دخول GitHub OAuth في إعدادات الخادم أولًا.", 503);
+        const state = randomUUID();
+        for (const [candidate, expiresAt] of oauthStates) {
+          if (expiresAt <= Date.now()) oauthStates.delete(candidate);
+        }
+        if (oauthStates.size >= 1000) throw new IntegrationError("محاولات تسجيل دخول كثيرة؛ حاول بعد قليل.", 429);
+        oauthStates.set(state, Date.now() + 10 * 60 * 1000);
+        const authorizeUrl = new URL("https://github.com/login/oauth/authorize");
+        authorizeUrl.searchParams.set("client_id", process.env.GITHUB_OAUTH_CLIENT_ID);
+        authorizeUrl.searchParams.set("redirect_uri", `${oauthConfig.baseUrl.origin}/auth/github/callback`);
+        authorizeUrl.searchParams.set("scope", "read:user repo");
+        authorizeUrl.searchParams.set("state", state);
+        return redirect(response, authorizeUrl.href, {
+          "Set-Cookie": stateCookie(state, 600, secureCookies),
+        });
+      }
+
+      if (request.method === "GET" && url.pathname === "/auth/github/callback") {
+        if (!oauthConfig) throw new IntegrationError("تسجيل الدخول إلى GitHub غير مفعّل.", 503);
+        const state = url.searchParams.get("state");
+        const stateCookieValue = cookies(request).get("oauth_state");
+        const expiresAt = state ? oauthStates.get(state) : null;
+        if (!state || state !== stateCookieValue || !expiresAt || expiresAt <= Date.now()) {
+          if (state) oauthStates.delete(state);
+          throw new IntegrationError("انتهت صلاحية تسجيل الدخول أو لم يكن الطلب صالحًا. حاول مجددًا.", 400);
+        }
+        oauthStates.delete(state);
+        if (url.searchParams.has("error")) {
+          throw new IntegrationError("أُلغِي تسجيل الدخول إلى GitHub.", 400);
+        }
+        const code = url.searchParams.get("code");
+        if (!code || code.length > 2000) throw new IntegrationError("لم يُرجع GitHub رمز تسجيل دخول صالحًا.", 400);
+        const identity = await exchangeGitHubCode(
+          fetchImpl,
+          code,
+          process.env.GITHUB_OAUTH_CLIENT_ID,
+          process.env.GITHUB_OAUTH_CLIENT_SECRET,
+          `${oauthConfig.baseUrl.origin}/auth/github/callback`,
+        );
+        if (!oauthConfig.allowedUsers.includes(identity.user.login.toLowerCase())) {
+          throw new IntegrationError("هذا الحساب غير مصرح له باستخدام المنصة.", 403);
+        }
+        const sessionId = randomUUID();
+        for (const [candidate, session] of sessions) {
+          if (session.expiresAt <= Date.now()) sessions.delete(candidate);
+        }
+        sessions.set(sessionId, {
+          ...identity,
+          expiresAt: Date.now() + sessionLifetimeMs,
+        });
+        return redirect(response, "/", {
+          "Set-Cookie": [
+            stateCookie("", 0, secureCookies),
+            sessionCookie(sessionId, Math.floor(sessionLifetimeMs / 1000), secureCookies),
+          ],
+        });
+      }
+
+      if (request.method === "POST" && url.pathname === "/auth/logout") {
+        if (!originIsAllowed(request, oauthConfig)) {
+          throw new IntegrationError("تم رفض الطلب من مصدر غير موثوق.", 403);
+        }
+        const sessionId = cookies(request).get("studio_session");
+        if (sessionId) sessions.delete(sessionId);
+        response.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Set-Cookie": sessionCookie("", 0, secureCookies),
+        });
+        return response.end(JSON.stringify({ ok: true }));
+      }
+
       if (request.method === "GET" && url.pathname === "/api/status") {
-        return sendJson(response, 200, configuredStatus());
+        const session = getSession(request, oauthConfig);
+        if (!session) throw new IntegrationError("سجّل الدخول إلى GitHub للمتابعة.", 401);
+        return sendJson(response, 200, configuredStatus(session.user));
       }
       if (request.method === "GET" && url.pathname === "/favicon.ico") {
         response.writeHead(204, { "Cache-Control": "no-store" });
@@ -259,21 +485,32 @@ export function createAppServer() {
       }
 
       if (request.method === "POST") {
-        if (!originIsLocal(request)) throw new IntegrationError("تم رفض الطلب من مصدر غير محلي.", 403);
+        const session = getSession(request, oauthConfig);
+        if (!session) throw new IntegrationError("سجّل الدخول إلى GitHub للمتابعة.", 401);
+        if (!originIsAllowed(request, oauthConfig)) throw new IntegrationError("تم رفض الطلب من مصدر غير موثوق.", 403);
         const body = await readJson(request);
         if (url.pathname === "/api/video") {
-          const task = await createVideoGeneration(body.provider, body.prompt, body.videoType, body.duration, body.quality);
+          validateVideoRequest(body.provider, body.prompt, body.duration ?? "5", body.quality);
+          if (dailyUsage(session.user.login) >= dailyVideoLimit) {
+            throw new IntegrationError(`وصلت إلى حد ${dailyVideoLimit} طلب فيديو يوميًا. حاول بعد منتصف الليل بتوقيت UTC.`, 429);
+          }
+          recordVideoUsage(session.user.login);
+          const task = await createVideoGeneration(body.provider, body.prompt, body.videoType, body.duration, body.quality, fetchImpl);
           return sendJson(response, 202, task);
         }
         if (url.pathname === "/api/agent/prompt") {
-          return sendJson(response, 200, await improvePrompt(body.prompt, body.videoType));
+          return sendJson(response, 200, await improvePrompt(body.prompt, body.videoType, fetchImpl));
         }
         if (url.pathname === "/api/agent/copilot") {
-          return sendJson(response, 202, await startCopilotTask(body.prompt));
+          const token = session.accessToken ?? (oauthConfig ? null : process.env.GITHUB_USER_TOKEN);
+          return sendJson(response, 202, await startCopilotTask(body.prompt, token, fetchImpl));
         }
       }
 
       if (request.method === "GET" && url.pathname === "/api/task") {
+        if (!getSession(request, oauthConfig)) {
+          throw new IntegrationError("سجّل الدخول إلى GitHub للمتابعة.", 401);
+        }
         const provider = url.searchParams.get("provider");
         const id = url.searchParams.get("id");
         if (videoTaskIds.get(id) !== provider) {
@@ -284,6 +521,9 @@ export function createAppServer() {
 
       if (request.method === "GET" && staticFiles.has(url.pathname)) {
         const [file, contentType] = staticFiles.get(url.pathname);
+        if (oauthConfig && (url.pathname === "/" || url.pathname === "/index.html")) {
+          if (!getSession(request, oauthConfig)) return redirect(response, "/login");
+        }
         const content = await readFile(join(root, file));
         response.writeHead(200, {
           "Content-Type": contentType,
@@ -305,7 +545,8 @@ export function createAppServer() {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.env.PORT || 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a valid TCP port.");
-  createAppServer().listen(port, "127.0.0.1", () => {
+  const host = process.env.HOST || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+  createAppServer().listen(port, host, () => {
     console.log(`استوديو يعمل محليًا: http://127.0.0.1:${port}`);
   });
 }
