@@ -129,6 +129,10 @@ function renderAgents() {
 async function refreshServiceStatus() {
   try {
     const response = await fetch("/api/status");
+    if (response.status === 401) {
+      window.location.assign("/login");
+      return;
+    }
     if (!response.ok) throw new Error("تعذر قراءة حالة الخدمات.");
     serviceStatus = await response.json();
   } catch {
@@ -141,6 +145,11 @@ async function refreshServiceStatus() {
     ? Object.values(serviceStatus.providers).filter(Boolean).length
     : 0;
   document.querySelector("#provider-stat").innerHTML = `${activeProviders} <small>/ 3 مُعدّ</small>`;
+  const logoutButton = document.querySelector("#logout");
+  logoutButton.hidden = !serviceStatus?.authEnabled;
+  if (serviceStatus?.authEnabled) {
+    setNote(`مرحبًا @${serviceStatus.user.login} — تبقى ${serviceStatus.dailyVideoRemaining} من ${serviceStatus.dailyVideoLimit} طلب فيديو اليوم (UTC).`);
+  }
 }
 
 function escapeHtml(value) {
@@ -160,6 +169,7 @@ async function postJson(path, body) {
     body: JSON.stringify(body),
   });
   const payload = await response.json();
+  if (response.status === 401) window.location.assign("/login");
   if (!response.ok) throw new Error(payload.error || "تعذر تنفيذ الطلب.");
   return payload;
 }
@@ -173,6 +183,15 @@ function openAgentDialog() {
 document.querySelector("#open-agent-dialog").addEventListener("click", openAgentDialog);
 document.querySelector("#open-agent-dialog-secondary").addEventListener("click", openAgentDialog);
 document.querySelector("#cancel-agent").addEventListener("click", () => agentDialog.close());
+document.querySelector("#logout").addEventListener("click", async () => {
+  try {
+    const response = await fetch("/auth/logout", { method: "POST" });
+    if (!response.ok) throw new Error("تعذر تسجيل الخروج.");
+    window.location.assign("/login");
+  } catch (error) {
+    setNote(error.message);
+  }
+});
 
 agentForm.addEventListener("submit", (event) => {
   event.preventDefault();
