@@ -18,6 +18,41 @@ const agentSelect = document.querySelector("#video-agent");
 const note = document.querySelector("#form-note");
 let agents = readAgents();
 let serviceStatus = null;
+const qualitySelect = document.querySelector("#video-quality");
+const qualityNote = document.querySelector("#quality-note");
+const qualityChoices = {
+  runway: [{ value: "auto", label: "تلقائية (حسب النموذج)" }],
+  pika: [
+    { value: "480p", label: "480p" },
+    { value: "768p", label: "768p" },
+    { value: "1080p", label: "1080p" },
+    { value: "2k", label: "2K" },
+    { value: "4k", label: "4K" },
+  ],
+  luma: [
+    { value: "540p", label: "540p" },
+    { value: "720p", label: "720p" },
+    { value: "1080p", label: "1080p" },
+    { value: "4k", label: "4K" },
+  ],
+};
+
+function updateQualityOptions() {
+  const provider = document.querySelector("#video-provider").value;
+  const choices = qualityChoices[provider] || [{ value: "auto", label: "اختر المزوّد أولًا" }];
+  qualitySelect.replaceChildren(...choices.map(({ value, label }) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    return option;
+  }));
+  qualitySelect.disabled = provider === "runway";
+  qualityNote.textContent = provider === "runway"
+    ? "Runway يحدد الجودة تلقائيًا؛ لا يوفّر هذا النموذج خيار دقة يدويًا."
+    : provider
+      ? "قد تختلف الدرجات المتاحة فعليًا حسب نموذجك وحساب المزوّد."
+      : "اختر المزوّد لعرض درجات الجودة التي يدعمها.";
+}
 
 function readAgents() {
   try {
@@ -220,6 +255,7 @@ async function waitForVideo(provider, id) {
 }
 
 document.querySelector("#improve-prompt").addEventListener("click", enhancePrompt);
+document.querySelector("#video-provider").addEventListener("change", updateQualityOptions);
 
 document.querySelector("#video-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -264,6 +300,8 @@ document.querySelector("#video-form").addEventListener("submit", async (event) =
       provider,
       prompt: finalPrompt,
       videoType: document.querySelector("#video-type").value,
+      duration: document.querySelector("#video-duration").value,
+      quality: qualitySelect.value,
     });
     setNote(`بدأ إنشاء الفيديو (${task.id}). قد يستغرق عدة دقائق...`);
     await waitForVideo(provider, task.id);
@@ -274,6 +312,7 @@ document.querySelector("#video-form").addEventListener("submit", async (event) =
   }
 });
 
+updateQualityOptions();
 refreshServiceStatus();
 renderProviders();
 renderAgents();

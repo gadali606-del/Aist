@@ -111,6 +111,17 @@
                     <option value="luma">Luma</option>
                   </select>
                 </label>
+                <label class="select-wrap"><span>المدة</span>
+                  <select id="video-duration">
+                    <option value="5">5 ثوانٍ</option>
+                    <option value="9">9 ثوانٍ</option>
+                  </select>
+                </label>
+                <label class="select-wrap"><span>الجودة</span>
+                  <select id="video-quality" aria-describedby="quality-note">
+                    <option value="auto">تلقائية</option>
+                  </select>
+                </label>
                 <label class="select-wrap"><span>الوكيل</span>
                   <select id="video-agent">
                     <option value="">بدون وكيل</option>
@@ -119,6 +130,7 @@
                 <button class="button button-primary" type="submit">إنشاء فيديو <span>←</span></button>
               </div>
               <p class="form-note" id="form-note">أضف مفاتيح الخدمات التي تملكها إلى ملف .env المحلي لتفعيل الربط.</p>
+              <p class="form-note" id="quality-note">تختلف درجات الجودة حسب المزوّد؛ Runway يحددها تلقائيًا.</p>
             </form>
           </section>
 

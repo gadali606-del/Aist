@@ -62,10 +62,23 @@ function aspectRatio(videoType) {
   return videoType === "فيديو قصير" ? "9:16" : "16:9";
 }
 
-export async function createVideoGeneration(provider, prompt, videoType, fetchImpl = fetch) {
+const qualityOptions = {
+  runway: ["auto"],
+  pika: ["480p", "768p", "1080p", "2k", "4k"],
+  luma: ["540p", "720p", "1080p", "4k"],
+};
+
+export async function createVideoGeneration(provider, prompt, videoType, duration = "5", quality, fetchImpl = fetch) {
   if (!providers.has(provider)) throw new IntegrationError("مزود الفيديو غير معروف.", 400);
   if (typeof prompt !== "string" || prompt.trim().length < 3 || prompt.length > 8000) {
     throw new IntegrationError("اكتب وصفًا من 3 إلى 8000 حرف.", 400);
+  }
+  if (!["5", "9"].includes(String(duration))) {
+    throw new IntegrationError("المدة المتاحة حاليًا 5 أو 9 ثوانٍ.", 400);
+  }
+  const selectedQuality = quality ?? (provider === "pika" ? "768p" : provider === "luma" ? "720p" : "auto");
+  if (!qualityOptions[provider].includes(selectedQuality)) {
+    throw new IntegrationError("درجة الجودة غير مدعومة لدى هذا المزوّد.", 400);
   }
 
   const ratio = aspectRatio(videoType);
@@ -83,16 +96,16 @@ export async function createVideoGeneration(provider, prompt, videoType, fetchIm
       model: "gen4.5",
       promptText: prompt.trim(),
       ratio: ratio === "9:16" ? "720:1280" : "1280:720",
-      duration: 5,
+      duration: Number(duration),
     };
   } else if (provider === "luma") {
     url = "https://api.lumalabs.ai/dream-machine/v1/generations";
     headers = { Authorization: `Bearer ${requireSetting("LUMA_API_KEY", "Luma")}` };
-    body = { prompt: prompt.trim(), model: "ray-2", aspect_ratio: ratio, duration: "5s" };
+    body = { prompt: prompt.trim(), model: "ray-2", aspect_ratio: ratio, duration: `${duration}s`, resolution: selectedQuality };
   } else {
     url = "https://api.dev.pika.art/v1/media/pika/pika-h3-flex/text-to-video";
     headers = { "X-API-Key": requireSetting("PIKA_API_KEY", "Pika") };
-    body = { prompt: prompt.trim(), aspect_ratio: ratio, duration: 5, resolution: "768p" };
+    body = { prompt: prompt.trim(), aspect_ratio: ratio, duration: Number(duration), resolution: selectedQuality };
   }
 
   const payload = await requestJson(fetchImpl, provider, url, {
@@ -249,7 +262,7 @@ export function createAppServer() {
         if (!originIsLocal(request)) throw new IntegrationError("تم رفض الطلب من مصدر غير محلي.", 403);
         const body = await readJson(request);
         if (url.pathname === "/api/video") {
-          const task = await createVideoGeneration(body.provider, body.prompt, body.videoType);
+          const task = await createVideoGeneration(body.provider, body.prompt, body.videoType, body.duration, body.quality);
           return sendJson(response, 202, task);
         }
         if (url.pathname === "/api/agent/prompt") {

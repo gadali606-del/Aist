@@ -24,13 +24,14 @@ test("Runway creates a portrait video using server-side credentials", async () =
   const restore = setEnv({ RUNWAY_API_KEY: "test-runway-key" });
   let request;
   try {
-    const result = await createVideoGeneration("runway", "A sunrise", "فيديو قصير", async (url, options) => {
+    const result = await createVideoGeneration("runway", "A sunrise", "فيديو قصير", "9", "auto", async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
       return jsonResponse({ id: "runway-task" });
     });
     assert.equal(request.url, "https://api.dev.runwayml.com/v1/text_to_video");
     assert.equal(request.options.headers.Authorization, "Bearer test-runway-key");
     assert.equal(request.body.ratio, "720:1280");
+    assert.equal(request.body.duration, 9);
     assert.equal(result.id, "runway-task");
   } finally {
     restore();
@@ -41,17 +42,39 @@ test("Pika uses its API key header and returns a task identifier", async () => {
   const restore = setEnv({ PIKA_API_KEY: "test-pika-key" });
   let request;
   try {
-    const result = await createVideoGeneration("pika", "A paper boat", "إعلان", async (url, options) => {
+    const result = await createVideoGeneration("pika", "A paper boat", "إعلان", "9", "4k", async (url, options) => {
       request = { url, options, body: JSON.parse(options.body) };
       return jsonResponse({ id: "pika-task", status: "queued" });
     });
     assert.equal(request.url, "https://api.dev.pika.art/v1/media/pika/pika-h3-flex/text-to-video");
     assert.equal(request.options.headers["X-API-Key"], "test-pika-key");
     assert.equal(request.body.prompt, "A paper boat");
+    assert.equal(request.body.duration, 9);
+    assert.equal(request.body.resolution, "4k");
     assert.equal(result.status, "queued");
   } finally {
     restore();
   }
+});
+
+test("Luma sends its supported duration and selected resolution", async () => {
+  const restore = setEnv({ LUMA_API_KEY: "test-luma-key" });
+  let request;
+  try {
+    await createVideoGeneration("luma", "A quiet forest", "إعلان", "9", "1080p", async (url, options) => {
+      request = { url, body: JSON.parse(options.body) };
+      return jsonResponse({ id: "luma-generation" });
+    });
+    assert.equal(request.body.duration, "9s");
+    assert.equal(request.body.resolution, "1080p");
+  } finally {
+    restore();
+  }
+});
+
+test("unsupported durations and provider quality choices are rejected", async () => {
+  await assert.rejects(createVideoGeneration("pika", "A boat", "إعلان", "3"), /5 أو 9/);
+  await assert.rejects(createVideoGeneration("luma", "A boat", "إعلان", "5", "2k"), /غير مدعومة/);
 });
 
 test("Luma task polling returns the generated video URL", async () => {
@@ -75,7 +98,7 @@ test("missing provider credentials fail before making a request", async () => {
   let called = false;
   try {
     await assert.rejects(
-      createVideoGeneration("runway", "A sunrise", "إعلان", async () => {
+      createVideoGeneration("runway", "A sunrise", "إعلان", "5", "auto", async () => {
         called = true;
         return jsonResponse({});
       }),
