@@ -91,6 +91,7 @@
             <form id="video-form">
               <label class="sr-only" for="video-prompt">وصف الفيديو</label>
               <textarea id="video-prompt" rows="3" placeholder="صف الفيديو الذي تريد إنشاءه... مثال: مشهد سينمائي لغروب الشمس فوق البحر"></textarea>
+              <button class="button button-secondary improve-button" id="improve-prompt" type="button">✦ حسّن الوصف بالوكيل</button>
               <div class="form-controls">
                 <label class="select-wrap"><span>نوع الفيديو</span>
                   <select id="video-type">
@@ -105,9 +106,9 @@
                 <label class="select-wrap"><span>المزوّد</span>
                   <select id="video-provider">
                     <option value="">اختر مزوّدًا</option>
-                    <option value="Runway">Runway</option>
-                    <option value="Pika">Pika</option>
-                    <option value="Luma">Luma</option>
+                    <option value="runway">Runway</option>
+                    <option value="pika">Pika</option>
+                    <option value="luma">Luma</option>
                   </select>
                 </label>
                 <label class="select-wrap"><span>الوكيل</span>
@@ -117,7 +118,7 @@
                 </label>
                 <button class="button button-primary" type="submit">إنشاء فيديو <span>←</span></button>
               </div>
-              <p class="form-note" id="form-note">لن يتم إرسال أي طلب حتى تربط مزوّد فيديو ووكيلًا.</p>
+              <p class="form-note" id="form-note">أضف مفاتيح الخدمات التي تملكها إلى ملف .env المحلي لتفعيل الربط.</p>
             </form>
           </section>
 
@@ -152,7 +153,7 @@
       <form method="dialog" class="dialog-close-row"><button class="icon-button close-button" aria-label="إغلاق">×</button></form>
       <div class="modal-icon">⌘</div>
       <h2>ربط وكيل جديد</h2>
-      <p class="modal-description">أضف وكيلًا إلى مساحة العمل. تُحفظ بيانات التعريف محليًا في هذا النموذج فقط.</p>
+      <p class="modal-description">أضف تسمية للوكيل. مفاتيح الاتصال تُضبط على الخادم ولا تُحفظ في المتصفح.</p>
       <form id="agent-form">
         <label class="field-label" for="agent-name">اسم الوكيل</label>
         <input id="agent-name" name="name" required maxlength="40" placeholder="مثال: مساعد كتابة السيناريو" />
@@ -163,7 +164,7 @@
         </select>
         <label class="field-label" for="agent-endpoint">رابط الاتصال أو المستودع <span>(اختياري)</span></label>
         <input id="agent-endpoint" name="endpoint" placeholder="https://... أو owner/repository" />
-        <p class="security-note"><span>⛨</span> لا تدخل مفاتيح API هنا. الربط الفعلي يتطلب إعدادًا آمنًا على الخادم.</p>
+        <p class="security-note"><span>⛨</span> لا تدخل مفاتيح API هنا. أضفها إلى ملف .env المحلي كما هو موضح في README.</p>
         <div class="modal-actions">
           <button type="button" class="button button-secondary" id="cancel-agent">إلغاء</button>
           <button type="submit" class="button button-primary">إضافة الوكيل <span>←</span></button>

@@ -93,6 +93,7 @@ textarea,.modal input,.modal select { width: 100%; border: 1px solid #30313b; bo
 textarea { min-height: 86px; padding: 12px 13px; resize: vertical; font-size: 12px; line-height: 1.8; }
 textarea::placeholder,.modal input::placeholder { color: #666875; }
 textarea:focus,.modal input:focus,.modal select:focus { border-color: #826bd2; box-shadow: 0 0 0 3px #8f76ff19; }
+.improve-button { min-height: 29px; margin-top: 8px; padding-inline: 10px; font-size: 10px; }
 .form-controls { display: flex; align-items: end; gap: 10px; margin-top: 12px; }
 .select-wrap { display: grid; flex: 1; gap: 6px; color: #92939e; font-size: 10px; }
 .select-wrap select { width: 100%; min-height: 36px; padding: 0 9px; border: 1px solid #30313b; border-radius: 7px; background: #15161c; color: #d8d8df; font-size: 11px; }
