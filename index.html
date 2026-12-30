@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101116" />
+    <title>استوديو — منصة إنشاء الفيديو</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#" aria-label="استوديو، الصفحة الرئيسية">
+          <span class="brand-mark">▶</span>
+          <span>استوديو<span class="brand-dot">.</span></span>
+        </a>
+        <div class="workspace-switcher">
+          <span class="workspace-avatar">م</span>
+          <span class="workspace-copy"><strong>مساحة العمل</strong><small>شخصي</small></span>
+          <span class="chevron">⌄</span>
+        </div>
+        <nav class="main-nav" aria-label="التنقل الرئيسي">
+          <a class="nav-link active" href="#overview"><span>⌂</span> نظرة عامة</a>
+          <a class="nav-link" href="#create"><span>✦</span> إنشاء فيديو</a>
+          <a class="nav-link" href="#library"><span>▤</span> مكتبتي</a>
+        </nav>
+        <div class="sidebar-label">إدارة المنصة</div>
+        <nav class="main-nav" aria-label="إدارة المنصة">
+          <a class="nav-link" href="#providers"><span>◈</span> مزوّدو الفيديو <span class="nav-count">3</span></a>
+          <a class="nav-link" href="#agents"><span>⌘</span> الوكلاء <span class="nav-count" id="agent-count">2</span></a>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="help-card">
+            <span class="help-icon">?</span>
+            <div><strong>تحتاج مساعدة؟</strong><small>تعرّف على طريقة العمل</small></div>
+            <span class="chevron">‹</span>
+          </div>
+          <div class="profile">
+            <span class="profile-avatar">م</span>
+            <span class="profile-copy"><strong>مساحة تجريبية</strong><small>الخطة المجانية</small></span>
+            <span class="chevron">⋯</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-content" id="overview">
+        <header class="topbar">
+          <div class="breadcrumb">مساحة العمل <span>/</span> نظرة عامة</div>
+          <div class="topbar-actions">
+            <button class="icon-button" aria-label="الإشعارات">♧<i></i></button>
+            <button class="avatar-button" aria-label="الملف الشخصي">م</button>
+          </div>
+        </header>
+
+        <div class="page-content">
+          <section class="welcome-row">
+            <div>
+              <p class="eyebrow"><span class="status-pulse"></span> مساحة إبداعك، في مكان واحد</p>
+              <h1>أهلًا بك في استوديو <span>✦</span></h1>
+              <p class="subtitle">اجمع أدواتك ووكلاءك وابدأ بصناعة الفيديو الذي تتخيله.</p>
+            </div>
+            <button class="button button-secondary" id="open-agent-dialog"><span>＋</span> ربط وكيل</button>
+          </section>
+
+          <section class="stats-grid" aria-label="ملخص مساحة العمل">
+            <article class="stat-card">
+              <div class="stat-icon purple">◈</div>
+              <div><span class="stat-label">مزودو الفيديو</span><strong id="provider-stat">0 <small>/ 3 متصل</small></strong></div>
+              <span class="stat-arrow">↗</span>
+            </article>
+            <article class="stat-card">
+              <div class="stat-icon blue">⌘</div>
+              <div><span class="stat-label">وكلاء الذكاء الاصطناعي</span><strong id="agent-stat">0 <small>متصل</small></strong></div>
+              <span class="stat-arrow">↗</span>
+            </article>
+            <article class="stat-card">
+              <div class="stat-icon orange">▣</div>
+              <div><span class="stat-label">مشاريع هذا الشهر</span><strong>0 <small>مشروع</small></strong></div>
+              <span class="stat-arrow">↗</span>
+            </article>
+          </section>
+
+          <section class="create-card" id="create">
+            <div class="create-intro">
+              <div class="create-icon">✦</div>
+              <div>
+                <h2>حوّل فكرتك إلى فيديو</h2>
+                <p>اكتب وصفًا، واختر نوع الفيديو، ثم أرسله إلى مزوّدك أو وكيلك.</p>
+              </div>
+            </div>
+            <form id="video-form">
+              <label class="sr-only" for="video-prompt">وصف الفيديو</label>
+              <textarea id="video-prompt" rows="3" placeholder="صف الفيديو الذي تريد إنشاءه... مثال: مشهد سينمائي لغروب الشمس فوق البحر"></textarea>
+              <div class="form-controls">
+                <label class="select-wrap"><span>نوع الفيديو</span>
+                  <select id="video-type">
+                    <option value="إعلان">إعلان</option>
+                    <option value="فيديو قصير">فيديو قصير / Reels</option>
+                    <option value="سينمائي">مشهد سينمائي</option>
+                    <option value="تعليمي">تعليمي / شرح</option>
+                    <option value="أنميشن">أنيميشن</option>
+                    <option value="منتج">عرض منتج</option>
+                  </select>
+                </label>
+                <label class="select-wrap"><span>المزوّد</span>
+                  <select id="video-provider">
+                    <option value="">اختر مزوّدًا</option>
+                    <option value="Runway">Runway</option>
+                    <option value="Pika">Pika</option>
+                    <option value="Luma">Luma</option>
+                  </select>
+                </label>
+                <label class="select-wrap"><span>الوكيل</span>
+                  <select id="video-agent">
+                    <option value="">بدون وكيل</option>
+                  </select>
+                </label>
+                <button class="button button-primary" type="submit">إنشاء فيديو <span>←</span></button>
+              </div>
+              <p class="form-note" id="form-note">لن يتم إرسال أي طلب حتى تربط مزوّد فيديو ووكيلًا.</p>
+            </form>
+          </section>
+
+          <section class="section-block" id="providers">
+            <div class="section-heading">
+              <div><h2>مزوّدو إنشاء الفيديو</h2><p>اربط خدمات الفيديو التي تستخدمها من لوحة واحدة.</p></div>
+              <a class="text-link" href="#providers">عرض الكل <span>←</span></a>
+            </div>
+            <div class="provider-grid" id="provider-grid"></div>
+          </section>
+
+          <section class="section-block agents-section" id="agents">
+            <div class="section-heading">
+              <div><h2>وكلاؤك</h2><p>اربط وكلاء الذكاء الاصطناعي أو وكلاء GitHub Copilot.</p></div>
+              <button class="text-link text-button" id="open-agent-dialog-secondary">＋ إضافة وكيل</button>
+            </div>
+            <div class="agent-list" id="agent-list"></div>
+          </section>
+
+          <section class="section-block library-section" id="library">
+            <div class="section-heading">
+              <div><h2>مساحة المشاريع</h2><p>ستظهر هنا المشاريع التي تبدأها.</p></div>
+            </div>
+            <div class="empty-state"><div class="empty-illustration">✧</div><strong>لا توجد مشاريع بعد</strong><span>ابدأ من وصف فكرتك بالأعلى، وستجد مشاريعك هنا.</span></div>
+          </section>
+          <footer>استوديو <span>•</span> مساحة موحدة لأدوات صناعة الفيديو</footer>
+        </div>
+      </main>
+    </div>
+
+    <dialog id="agent-dialog" class="modal">
+      <form method="dialog" class="dialog-close-row"><button class="icon-button close-button" aria-label="إغلاق">×</button></form>
+      <div class="modal-icon">⌘</div>
+      <h2>ربط وكيل جديد</h2>
+      <p class="modal-description">أضف وكيلًا إلى مساحة العمل. تُحفظ بيانات التعريف محليًا في هذا النموذج فقط.</p>
+      <form id="agent-form">
+        <label class="field-label" for="agent-name">اسم الوكيل</label>
+        <input id="agent-name" name="name" required maxlength="40" placeholder="مثال: مساعد كتابة السيناريو" />
+        <label class="field-label" for="agent-kind">نوع الوكيل</label>
+        <select id="agent-kind" name="kind">
+          <option value="ai">وكيل ذكاء اصطناعي عبر API</option>
+          <option value="copilot">وكيل GitHub Copilot</option>
+        </select>
+        <label class="field-label" for="agent-endpoint">رابط الاتصال أو المستودع <span>(اختياري)</span></label>
+        <input id="agent-endpoint" name="endpoint" placeholder="https://... أو owner/repository" />
+        <p class="security-note"><span>⛨</span> لا تدخل مفاتيح API هنا. الربط الفعلي يتطلب إعدادًا آمنًا على الخادم.</p>
+        <div class="modal-actions">
+          <button type="button" class="button button-secondary" id="cancel-agent">إلغاء</button>
+          <button type="submit" class="button button-primary">إضافة الوكيل <span>←</span></button>
+        </div>
+      </form>
+    </dialog>
+    <script src="app.js"></script>
+  </body>
+</html>
